@@ -1,3 +1,4 @@
+
 pluginManagement {
     repositories {
         google()
@@ -14,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MusicStudio"
+rootProject.name = "QuranStudio"
 include(":app")
