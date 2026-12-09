@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 
@@ -33,105 +34,112 @@ private val Accent = Color(0xFF9B7BFF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MusicStudioApp() }
+        setContent { QuranStudioApp() }
     }
 }
 
 @Composable
-fun MusicStudioApp() {
+fun QuranStudioApp() {
     val context = LocalContext.current
 
-    var mainUri by remember { mutableStateOf<Uri?>(null) }
-    var bgUri by remember { mutableStateOf<Uri?>(null) }
+    val trackUris = remember {
+        mutableStateListOf<Uri?>(null, null, null, null)
+    }
+
+    val volumes = remember {
+        mutableStateListOf(1f, 0.7f, 0.5f, 0.5f)
+    }
+
+    val muted = remember {
+        mutableStateListOf(false, false, false, false)
+    }
+
     var videoUri by remember { mutableStateOf<Uri?>(null) }
-
-    var mainVolume by remember { mutableFloatStateOf(1f) }
-    var bgVolume by remember { mutableFloatStateOf(0.5f) }
-
-    var mainMuted by remember { mutableStateOf(false) }
-    var bgMuted by remember { mutableStateOf(false) }
-
+    var pendingTrack by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
 
-    val mainPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, false)
+    val players = remember {
+        List(4) {
+            ExoPlayer.Builder(context).build().apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, false)
+            }
         }
     }
 
-    val bgPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, false)
-        }
-    }
-
-    DisposableEffect(mainPlayer, bgPlayer) {
+    DisposableEffect(players) {
         onDispose {
-            mainPlayer.release()
-            bgPlayer.release()
+            players.forEach { it.release() }
         }
     }
 
-    LaunchedEffect(mainUri) {
-        mainUri?.let {
-            mainPlayer.stop()
-            mainPlayer.setMediaItem(MediaItem.fromUri(it))
-            mainPlayer.prepare()
-            mainPlayer.volume = if (mainMuted) 0f else mainVolume
-            position = 0L
-            playing = false
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let {
+            trackUris[pendingTrack] = it
         }
     }
 
-    LaunchedEffect(bgUri) {
-        bgUri?.let {
-            bgPlayer.stop()
-            bgPlayer.setMediaItem(MediaItem.fromUri(it))
-            bgPlayer.prepare()
-            bgPlayer.volume = if (bgMuted) 0f else bgVolume
+    val videoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { videoUri = it }
+
+    LaunchedEffect(
+        trackUris[0],
+        trackUris[1],
+        trackUris[2],
+        trackUris[3]
+    ) {
+        players.forEachIndexed { index, player ->
+            val uri = trackUris[index]
+            player.stop()
+
+            if (uri != null) {
+                player.setMediaItem(MediaItem.fromUri(uri))
+                player.prepare()
+                player.volume =
+                    if (muted[index]) 0f else volumes[index]
+            }
+        }
+
+        players.forEach { it.pause() }
+        playing = false
+        position = 0L
+    }
+
+    repeat(4) { index ->
+        LaunchedEffect(volumes[index], muted[index]) {
+            players[index].volume =
+                if (muted[index]) 0f else volumes[index]
         }
     }
 
-    LaunchedEffect(mainVolume, mainMuted) {
-        mainPlayer.volume = if (mainMuted) 0f else mainVolume
-    }
-
-    LaunchedEffect(bgVolume, bgMuted) {
-        bgPlayer.volume = if (bgMuted) 0f else bgVolume
-    }
-
-    LaunchedEffect(mainPlayer) {
+    LaunchedEffect(players) {
         while (true) {
+            val mainPlayer = players[0]
+
             position = mainPlayer.currentPosition.coerceAtLeast(0L)
 
-            val d = mainPlayer.duration
-            duration = if (d == C.TIME_UNSET) 0L
-            else d.coerceAtLeast(0L)
+            val currentDuration = mainPlayer.duration
+            duration = if (currentDuration == C.TIME_UNSET) {
+                0L
+            } else {
+                currentDuration.coerceAtLeast(0L)
+            }
 
-            if (playing && !mainPlayer.isPlaying &&
-                mainPlayer.playbackState == 4
+            if (
+                playing &&
+                mainPlayer.playbackState == Player.STATE_ENDED
             ) {
+                players.forEach { it.pause() }
                 playing = false
-                bgPlayer.pause()
             }
 
             delay(300)
         }
     }
-
-    val mainPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { mainUri = it }
-
-    val bgPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { bgUri = it }
-
-    val videoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { videoUri = it }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -145,106 +153,154 @@ fun MusicStudioApp() {
                 .fillMaxSize()
                 .background(Background)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                "MUSIC STUDIO",
+                "QUR'AN STUDIO",
                 color = Color.White,
                 fontSize = 25.sp
             )
 
             Text(
-                "Audio & Video Production",
+                "MUROTTAL AUTO AYAT • AUDIO MIXER",
                 color = Color.LightGray,
-                fontSize = 13.sp
+                fontSize = 12.sp
             )
 
-            Spacer(Modifier.height(25.dp))
+            Spacer(Modifier.height(22.dp))
+
+            StudioPanel("MUROTTAL AUTO AYAT") {
+                Text(
+                    "Pusat pengenalan bacaan dan sinkronisasi ayat Al-Qur'an.",
+                    color = Color.LightGray
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                Text(
+                    "Mesin pengenalan surah dan ayat akan dikembangkan pada tahap berikutnya.",
+                    color = Color.White
+                )
+
+                Text(
+                    "Belum ada pengenalan ayat otomatis pada versi ini.",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
 
             StudioPanel("MEDIA IMPORT") {
-                Button(
-                    onClick = { mainPicker.launch("audio/*") },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("IMPORT MAIN AUDIO")
+                repeat(4) { index ->
+                    Button(
+                        onClick = {
+                            pendingTrack = index
+                            audioPicker.launch("audio/*")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("IMPORT AUDIO TRACK ${index + 1}")
+                    }
+
+                    Text(
+                        trackUris[index]?.lastPathSegment
+                            ?: "Belum ada audio dipilih",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(Modifier.height(10.dp))
                 }
 
-                FileName(mainUri)
-
-                Spacer(Modifier.height(10.dp))
-
-                Button(
-                    onClick = { bgPicker.launch("audio/*") },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("IMPORT BACKGROUND AUDIO")
-                }
-
-                FileName(bgUri)
-
-                Spacer(Modifier.height(10.dp))
-
-                Button(
-                    onClick = { videoPicker.launch("video/*") },
+                OutlinedButton(
+                    onClick = {
+                        videoPicker.launch("video/*")
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("IMPORT VIDEO")
                 }
 
-                FileName(videoUri)
+                Text(
+                    videoUri?.lastPathSegment
+                        ?: "Belum ada video dipilih",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
+                )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
-            StudioPanel("AUDIO MIXER") {
+            StudioPanel("AUDIO MIXER • 4 TRACKS") {
+                repeat(4) { index ->
+                    Text(
+                        "TRACK ${index + 1}",
+                        color = Accent,
+                        fontSize = 16.sp
+                    )
+
+                    Text(
+                        when (index) {
+                            0 -> "MUROTTAL UTAMA"
+                            1 -> "BACKGROUND AUDIO"
+                            2 -> "AUDIO TAMBAHAN"
+                            else -> "SOUND EFFECT"
+                        },
+                        color = Color.White
+                    )
+
+                    Text(
+                        trackUris[index]?.lastPathSegment
+                            ?: "Audio belum dipilih",
+                        color = Color.LightGray,
+                        fontSize = 12.sp
+                    )
+
+                    Text(
+                        "Volume ${(volumes[index] * 100).toInt()}%",
+                        color = Color.White
+                    )
+
+                    Slider(
+                        value = volumes[index],
+                        onValueChange = {
+                            volumes[index] = it
+                        },
+                        valueRange = 0f..1f,
+                        enabled = trackUris[index] != null
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            muted[index] = !muted[index]
+                        },
+                        enabled = trackUris[index] != null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (muted[index]) "UNMUTE TRACK ${index + 1}"
+                            else "MUTE TRACK ${index + 1}"
+                        )
+                    }
+
+                    if (index < 3) {
+                        HorizontalDivider(
+                            color = Color.DarkGray,
+                            modifier = Modifier.padding(vertical = 14.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            StudioPanel("PLAYBACK CONTROL") {
                 Text(
-                    "MAIN AUDIO",
-                    color = Accent
-                )
-
-                Text(
-                    mainUri?.lastPathSegment ?: "Belum ada audio utama",
-                    color = Color.LightGray
-                )
-
-                VolumeControl(
-                    label = "Main volume",
-                    volume = mainVolume,
-                    onVolumeChange = { mainVolume = it },
-                    muted = mainMuted,
-                    onMuteChange = { mainMuted = it }
-                )
-
-                HorizontalDivider(color = Color.DarkGray)
-
-                Spacer(Modifier.height(15.dp))
-
-                Text(
-                    "BACKGROUND MUSIC",
-                    color = Accent
-                )
-
-                Text(
-                    bgUri?.lastPathSegment ?: "Belum ada background audio",
-                    color = Color.LightGray
-                )
-
-                VolumeControl(
-                    label = "Background volume",
-                    volume = bgVolume,
-                    onVolumeChange = { bgVolume = it },
-                    muted = bgMuted,
-                    onMuteChange = { bgMuted = it }
-                )
-
-                HorizontalDivider(color = Color.DarkGray)
-
-                Spacer(Modifier.height(15.dp))
-
-                Text(
-                    "PLAYBACK POSITION",
-                    color = Color.White
+                    "TRACK 1 menjadi acuan posisi dan sinkronisasi.",
+                    color = Color.LightGray,
+                    fontSize = 12.sp
                 )
 
                 Slider(
@@ -256,11 +312,14 @@ fun MusicStudioApp() {
                         position = it.toLong()
                     },
                     onValueChangeFinished = {
-                        mainPlayer.seekTo(position)
-                        bgPlayer.seekTo(position)
+                        players.forEachIndexed { index, player ->
+                            if (trackUris[index] != null) {
+                                player.seekTo(position)
+                            }
+                        }
                     },
                     valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                    enabled = mainUri != null && duration > 0L
+                    enabled = trackUris[0] != null && duration > 0L
                 )
 
                 Row(
@@ -276,19 +335,24 @@ fun MusicStudioApp() {
                 Button(
                     onClick = {
                         if (playing) {
-                            mainPlayer.pause()
-                            bgPlayer.pause()
+                            players.forEach { it.pause() }
                             playing = false
-                        } else if (mainUri != null) {
-                            mainPlayer.play()
-                            if (bgUri != null) {
-                                bgPlayer.seekTo(mainPlayer.currentPosition)
-                                bgPlayer.play()
+                        } else {
+                            val mainPosition = players[0].currentPosition
+
+                            players.forEachIndexed { index, player ->
+                                if (trackUris[index] != null) {
+                                    if (index > 0) {
+                                        player.seekTo(mainPosition)
+                                    }
+                                    player.play()
+                                }
                             }
+
                             playing = true
                         }
                     },
-                    enabled = mainUri != null,
+                    enabled = trackUris[0] != null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (playing) "PAUSE ALL" else "PLAY ALL")
@@ -296,11 +360,12 @@ fun MusicStudioApp() {
 
                 OutlinedButton(
                     onClick = {
-                        mainPlayer.seekTo(0)
-                        bgPlayer.seekTo(0)
+                        players.forEach {
+                            it.pause()
+                            it.seekTo(0L)
+                        }
+
                         position = 0L
-                        mainPlayer.pause()
-                        bgPlayer.pause()
                         playing = false
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -309,67 +374,24 @@ fun MusicStudioApp() {
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
             StudioPanel("MASTERING") {
                 Text(
-                    "Equalizer, compressor, limiter, dan mastering akan ditambahkan pada tahap berikutnya.",
+                    "Equalizer, compressor, limiter, noise reduction, dan mastering akan dikembangkan pada tahap berikutnya.",
                     color = Color.LightGray
                 )
             }
 
-            Spacer(Modifier.height(25.dp))
+            Spacer(Modifier.height(20.dp))
 
             Text(
-                "MUSIC STUDIO • VERSION 1.2",
+                "QUR'AN STUDIO • HYBRID EDITION",
                 color = Color.Gray,
                 fontSize = 11.sp
             )
         }
     }
-}
-
-@Composable
-fun VolumeControl(
-    label: String,
-    volume: Float,
-    onVolumeChange: (Float) -> Unit,
-    muted: Boolean,
-    onMuteChange: (Boolean) -> Unit
-) {
-    Spacer(Modifier.height(10.dp))
-
-    Text(
-        "$label: ${(volume * 100).toInt()}%",
-        color = Color.White
-    )
-
-    Slider(
-        value = volume,
-        onValueChange = onVolumeChange,
-        valueRange = 0f..1f
-    )
-
-    OutlinedButton(
-        onClick = { onMuteChange(!muted) },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(if (muted) "UNMUTE" else "MUTE")
-    }
-}
-
-@Composable
-fun FileName(uri: Uri?) {
-    Text(
-        uri?.lastPathSegment ?: "Belum ada file dipilih",
-        color = Color.LightGray,
-        fontSize = 12.sp
-    )
-}
-
-fun formatTime(milliseconds: Long): String {
-    val seconds = milliseconds / 1000
-    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Composable
@@ -386,8 +408,13 @@ fun StudioPanel(
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(title, color = Accent, fontSize = 16.sp)
-            Spacer(Modifier.height(15.dp))
+            Spacer(Modifier.height(14.dp))
             content()
         }
     }
+}
+
+fun formatTime(milliseconds: Long): String {
+    val seconds = milliseconds / 1000
+    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }
