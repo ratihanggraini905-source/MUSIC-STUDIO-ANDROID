@@ -4,9 +4,8 @@
 
     <application
         android:allowBackup="true"
-        android:label="QUR'AN STUDIO"
-        android:theme="@android:style/Theme.Material.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:label="Quran Studio"
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
